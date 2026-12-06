@@ -37,7 +37,7 @@ export async function start(root: string): Promise<{ url: string; token: string;
   }
   const addr = app.server.address();
   const port = addr && typeof addr === 'object' ? addr.port : config.port;
-  const url = `http://localhost:${port}/?token=${token}`;
+  const url = `http://127.0.0.1:${port}/?token=${token}`;
   console.log(`AIPAC dashboard: ${url}`);
   return { url, token, close };
 }

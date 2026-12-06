@@ -17,8 +17,8 @@ describe('runInit', () => {
     const out: string[] = [];
     runInit(root, s => out.push(s));
     expect(JSON.parse(rd('aipac.config.json')).port).toBe(7777);
-    expect(JSON.parse(rd('.mcp.json'))).toEqual({ mcpServers: { aipac: { type: 'http', url: 'http://localhost:7777/mcp' } } });
-    expect(JSON.parse(rd('.agents/mcp_config.json'))).toEqual({ mcpServers: { aipac: { serverUrl: 'http://localhost:7777/mcp', timeoutSeconds: 180 } } });
+    expect(JSON.parse(rd('.mcp.json'))).toEqual({ mcpServers: { aipac: { type: 'http', url: 'http://127.0.0.1:7777/mcp' } } });
+    expect(JSON.parse(rd('.agents/mcp_config.json'))).toEqual({ mcpServers: { aipac: { serverUrl: 'http://127.0.0.1:7777/mcp', timeoutSeconds: 180 } } });
     for (const f of ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md']) {
       const t = rd(f);
       expect(t).toContain('<!-- aipac:start -->');
@@ -28,7 +28,7 @@ describe('runInit', () => {
     }
     expect(rd('.gitignore').split('\n')).toContain('.aipac/');
     const joined = out.join('\n');
-    expect(joined).toContain('[mcp_servers.aipac]\nurl = "http://localhost:7777/mcp"\ntool_timeout_sec = 60');
+    expect(joined).toContain('[mcp_servers.aipac]\nurl = "http://127.0.0.1:7777/mcp"\ntool_timeout_sec = 60');
     expect(joined).toContain('~/.codex/config.toml');
   });
 
@@ -49,7 +49,7 @@ describe('runInit', () => {
     const mcp = JSON.parse(rd('.mcp.json'));
     expect(mcp.extra).toBe(1);
     expect(mcp.mcpServers.other).toEqual({ type: 'stdio', command: 'x' });
-    expect(mcp.mcpServers.aipac.url).toBe('http://localhost:7777/mcp');
+    expect(mcp.mcpServers.aipac.url).toBe('http://127.0.0.1:7777/mcp');
     expect(JSON.parse(rd('.agents/mcp_config.json')).mcpServers.o2).toEqual({ serverUrl: 'u' });
     expect(rd('.mcp.json')).toMatch(/\n$/);
     expect(rd('CLAUDE.md').startsWith('# Mine\n\nKeep me.\n')).toBe(true);
@@ -62,7 +62,7 @@ describe('runInit', () => {
     writeFileSync(join(root, 'AGENTS.md'), 'top\n\n<!-- aipac:start -->\nOLD\n<!-- aipac:end -->\n\nbottom\n');
     runInit(root, () => {});
     expect(rd('aipac.config.json')).toBe('{"port": 9123}');
-    expect(JSON.parse(rd('.mcp.json')).mcpServers.aipac.url).toBe('http://localhost:9123/mcp');
+    expect(JSON.parse(rd('.mcp.json')).mcpServers.aipac.url).toBe('http://127.0.0.1:9123/mcp');
     const a = rd('AGENTS.md');
     expect(a).not.toContain('OLD');
     expect(a).toContain('top');
@@ -75,5 +75,15 @@ describe('runInit', () => {
     expect(() => runInit(root, () => {})).toThrow(/\.mcp\.json/);
     expect(rd('.mcp.json')).toBe('{ nope');
     expect(existsSync(join(root, '.agents'))).toBe(false);
+  });
+
+  test('init repairs a start marker with no end marker instead of appending a second block', () => {
+    writeFileSync(join(root, 'CLAUDE.md'), 'keep\n\n<!-- aipac:start -->\nbroken half block\n');
+    runInit(root, () => {});
+    const t = rd('CLAUDE.md');
+    expect(t.startsWith('keep\n\n')).toBe(true);
+    expect(t).not.toContain('broken half');
+    expect(t.match(/aipac:start/g)).toHaveLength(1);
+    expect(t.match(/aipac:end/g)).toHaveLength(1);
   });
 });

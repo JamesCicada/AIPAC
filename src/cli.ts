@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { runInit } from './init.js';
 import { start } from './start.js';
 
@@ -29,7 +31,15 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-const isMain = process.argv[1] !== undefined && import.meta.url === new URL(`file://${process.platform === 'win32' ? '/' : ''}${process.argv[1].replace(/\\/g, '/')}`).href;
-if (isMain) {
+export function isMainModule(argv1: string | undefined, moduleUrl: string): boolean {
+  if (!argv1) return false;
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule(process.argv[1], import.meta.url)) {
   void main(process.argv.slice(2)).then(code => { if (code >= 0) process.exit(code); });
 }

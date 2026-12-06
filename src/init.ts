@@ -44,6 +44,8 @@ function upsertBlock(file: string, body: string): void {
   let next: string;
   if (s !== -1 && e !== -1) {
     next = cur.slice(0, s) + block + cur.slice(e + END.length);
+  } else if (s !== -1) {
+    next = cur.slice(0, s) + block + '\n'; // unterminated block: repair to end of file
   } else if (cur === '') {
     next = block + '\n';
   } else {
@@ -62,7 +64,7 @@ export function runInit(root: string, log: (s: string) => void = console.log): v
   const cfgFile = join(root, 'aipac.config.json');
   if (!existsSync(cfgFile)) writeText(cfgFile, JSON.stringify(DEFAULT_CONFIG, null, 2) + '\n');
   const { port } = loadConfig(root);
-  const url = `http://localhost:${port}/mcp`;
+  const url = `http://127.0.0.1:${port}/mcp`;
 
   mergeServer(mcpFile, { type: 'http', url });
   mergeServer(agyFile, { serverUrl: url, timeoutSeconds: 180 });

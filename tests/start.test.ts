@@ -24,9 +24,9 @@ describe('start', () => {
     const s = await start(root);
     closers.push(s.close);
     expect(s.token).toMatch(/^[0-9a-f]{48}$/);
-    expect(s.url).toMatch(/^http:\/\/localhost:\d+\/\?token=/);
+    expect(s.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\?token=/);
     expect(console.log).toHaveBeenCalledWith(`AIPAC dashboard: ${s.url}`);
-    const base = s.url.split('/?')[0]!.replace('localhost', '127.0.0.1');
+    const base = s.url.split('/?')[0]!;
     const mcp = await fetch(base + '/mcp', { method: 'GET' });
     expect(mcp.status).toBe(405);
     expect((await fetch(base + '/api/state')).status).toBe(401);
