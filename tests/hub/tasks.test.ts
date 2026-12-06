@@ -148,3 +148,20 @@ test('setLead and jobs()/tasks() listing', () => {
   expect(m.hub.tasks('J1')).toHaveLength(1);
   expect(m.hub.tasks('J0')).toHaveLength(0);
 });
+test('rejection while assignee busy returns task to assigned', () => {
+  m.hub.startJob('claude', 'g');
+  const t1 = m.hub.createTask('claude', { title: 'a', description: '', assignee: 'codex' });
+  const t2 = m.hub.createTask('claude', { title: 'b', description: '', assignee: 'codex' });
+  m.hub.updateTask('codex', t1.id, 'in_progress'); m.hub.updateTask('codex', t1.id, 'review', 'x');
+  m.hub.updateTask('codex', t2.id, 'in_progress');
+  const r = m.hub.reviewTask('claude', t1.id, false, 'fix it');
+  expect(r).toMatchObject({ status: 'assigned', feedback: 'fix it' });
+  expect(msgs('codex').some(x => x.text.includes('fix it'))).toBe(true);
+  expect(m.hub.tasks().filter(t => t.assignee === 'codex' && t.status === 'in_progress')).toHaveLength(1);
+});
+test('dependent-failure notice for a lead-less job goes to human', () => {
+  const t1 = m.hub.createTask('claude', { title: 'a', description: '', assignee: 'codex' });
+  const t2 = m.hub.createTask('claude', { title: 'b', description: '', dependsOn: [t1.id] });
+  m.hub.updateTask('codex', t1.id, 'failed', 'boom');
+  expect(msgs('human')).toEqual([{ sender: 'aipac', text: `${t2.id} is waiting on ${t1.id}, which is failed`, task: t2.id }]);
+});

@@ -69,7 +69,7 @@ export function postSystemMessage(ctx: HubCtx, from: string, to: string, body: s
 function emitTask(ctx: HubCtx, task: Task, from: TaskStatus): void {
   ctx.bus.emit({ type: 'task', task });
   for (const fn of listeners.get(ctx) ?? []) {
-    try { fn(task, from); } catch { /* listeners must not break the hub */ }
+    try { fn(task, from); } catch (err) { console.error('[aipac] task transition listener failed', err); }
   }
 }
 function emitAgent(ctx: HubCtx, name: string | null): void {
@@ -153,8 +153,8 @@ export function isDeliverable(ctx: HubCtx, task: Task): boolean {
 function notifyDependents(ctx: HubCtx, task: Task): void {
   for (const dep of tasks(ctx)) {
     if (!dep.dependsOn.includes(task.id) || dep.status === 'done' || dep.status === 'cancelled') continue;
-    const lead = getJob(ctx, dep.job).lead;
-    if (lead) postSystemMessage(ctx, 'aipac', lead, `${dep.id} is waiting on ${task.id}, which is ${task.status}`, dep.id);
+    const lead = getJob(ctx, dep.job).lead ?? 'human';
+    postSystemMessage(ctx, 'aipac', lead, `${dep.id} is waiting on ${task.id}, which is ${task.status}`, dep.id);
   }
 }
 
@@ -199,7 +199,9 @@ export function reviewTask(ctx: HubCtx, actor: string, taskId: string, approve: 
   if (actor !== 'human' && actor !== lead) throw new HubError('not_lead', `${actor} is not the lead of ${t.job}.`);
   if (t.status !== 'review') throw new HubError('bad_status', `${t.id} is ${t.status}, not in review.`);
   if (approve) return transition(ctx, t, 'done');
-  const next = transition(ctx, t, 'in_progress', { feedback: feedback ?? '' });
+  const busy = t.assignee !== null && ctx.db.prepare(
+    `SELECT 1 FROM tasks WHERE assignee = ? AND status = 'in_progress' AND id != ?`).get(t.assignee, t.id) !== undefined;
+  const next = transition(ctx, t, busy ? 'assigned' : 'in_progress', { feedback: feedback ?? '' });
   if (t.assignee) postSystemMessage(ctx, actor, t.assignee, `${t.id} needs changes: ${feedback ?? ''}`, t.id);
   return next;
 }
