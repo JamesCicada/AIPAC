@@ -18,5 +18,21 @@ fs.writeFileSync(f, 'do the thing');
 t0 = Date.now();
 assert((await call('wait_for_work', { agent: 'tester', timeout_s: 2 })) === 'do the thing' && Date.now() - t0 < 1000, 'work returned immediately');
 assert(!fs.existsSync(f), 'work file deleted');
+// abort test: abandoned poll must not consume work
+const ac = new AbortController();
+const p = fetch('http://127.0.0.1:7777/mcp', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'wait_for_work', arguments: { agent: 'abort-test', timeout_s: 10 } } }),
+  signal: ac.signal,
+}).catch(() => 'aborted');
+await new Promise((r) => setTimeout(r, 1000));
+ac.abort(); // drops the socket, like a client-side timeout
+await p;
+const f2 = path.join(dir, 'work-abort-test.txt');
+fs.writeFileSync(f2, 'survivor');
+await new Promise((r) => setTimeout(r, 1500));
+assert(fs.existsSync(f2), 'abandoned poll did not consume work');
+assert((await call('wait_for_work', { agent: 'abort-test', timeout_s: 2 })) === 'survivor', 'fresh poll got work');
 await client.close();
 console.log('PASS');

@@ -10,7 +10,7 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
 
-function buildServer() {
+function buildServer(connSignal) {
   const s = new McpServer({ name: 'aipac-spike', version: '0.0.1' });
   s.tool('join', 'Join AIPAC under a name.', { name: z.string() }, async ({ name }) => {
     log('join', name);
@@ -18,11 +18,12 @@ function buildServer() {
   });
   s.tool('wait_for_work', 'Block until work arrives or timeout; returns {"type":"idle"} on timeout.',
     { agent: z.string(), timeout_s: z.number().optional() },
-    async ({ agent, timeout_s = 50 }) => {
+    async ({ agent, timeout_s = 50 }, extra) => {
       log('wait_for_work start', agent, timeout_s);
       const file = path.join(dir, `work-${agent}.txt`);
       const end = Date.now() + timeout_s * 1000;
       while (true) {
+        if (extra?.signal?.aborted || connSignal.aborted) { log('wait_for_work aborted', agent); return text('{"type":"idle"}'); }
         if (fs.existsSync(file)) {
           const t = fs.readFileSync(file, 'utf8');
           fs.unlinkSync(file);
@@ -48,11 +49,18 @@ const httpServer = http.createServer(async (req, res) => {
   for await (const c of req) chunks.push(c);
   let body;
   try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { res.writeHead(400).end(); return; }
-  const server = buildServer();
+  const ac = new AbortController();
+  res.on('close', () => ac.abort());
+  const server = buildServer(ac.signal);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on('close', () => { transport.close(); server.close(); });
-  await server.connect(transport);
-  await transport.handleRequest(req, res, body);
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, body);
+  } catch (e) {
+    log('handleRequest error', e);
+    if (!res.headersSent) res.writeHead(500).end();
+  }
 });
 
 httpServer.listen(7777, '127.0.0.1', () => console.log('listening on 127.0.0.1:7777'));
