@@ -86,7 +86,7 @@ An internal **event bus** sits at the centre. Every state change (agent joined, 
 
 **Task**: `id`, `job`, `title`, `description`, `assignee`, `created_by`, `status`, `depends_on[]`, `result` (summary written by the assignee), `files[]` (expected files, informational).
 - Status flow: `open → assigned → in_progress → review → done`, with branches to `blocked`, `failed` and `cancelled`.
-- **Review gate (user's decision):** when the assignee finishes, the task goes to `review`, not `done`. The job's lead approves it (→ `done`) or sends it back with feedback (→ `in_progress`, and the feedback is delivered to the assignee). The human can approve or send back from the dashboard too. Tasks the lead does itself skip review.
+- **Review gate (optional, user's decision):** review can be switched on or off. The default is set in `aipac.config.json` (`review: true` out of the box). The lead can override it per job (`start_job(goal, review?)`), and the human can override it per job or per task on the dashboard. **With review off**, finishing a task (`update_task(status: review)`) moves it straight to `done`: dependents unlock and the locks are released. **With review on**, when the assignee finishes, the task goes to `review`, not `done`. The job's lead approves it (→ `done`) or sends it back with feedback (→ `in_progress`, and the feedback is delivered to the assignee). The human can approve or send back from the dashboard too. Tasks the lead does itself skip review.
 - A task whose `depends_on` are not all `done` (i.e. approved) is not delivered to its assignee yet.
 
 **Message**: `from`, `to` (an agent name, `lead`, `all`, or `human`), `body`, `task` (optional), `timestamp`. The dashboard shows one combined feed, like IRC.
@@ -103,11 +103,11 @@ Every tool call also counts as a heartbeat. It refreshes `last_seen` and extends
 |---|---|
 | `join(name, vendor, strengths)` | Register or resume. Returns the protocol rules, the roster of other agents and their strengths, and any pending work. |
 | `wait_for_work(timeout_s?)` | Blocks until there's something for this agent: a deliverable task, a message to it, or a human instruction. Otherwise returns `{type:"idle"}` at the timeout, telling the agent to call again. When paused, it returns `{type:"paused"}` and the agent keeps calling it. |
-| `start_job(goal)` | Called by the agent the user prompted. It creates the job and makes the caller its lead. |
+| `start_job(goal, review?)` | Called by the agent the user prompted. It creates the job and makes the caller its lead. `review` overrides the config default for this job. |
 | `create_task(job, title, description, assignee?, depends_on?, files?)` | The lead (or any agent, for subtasks) creates a task. Without an `assignee`, the task stays `open` for the lead to assign. |
 | `assign_task(task, assignee)` | Assigns or reassigns a task. |
 | `update_task(task, status, result?)` | The assignee reports progress (`in_progress`, `blocked`) or finishes (`review`, `failed`). Finishing notifies the lead; the task's locks stay held through review so fixes can be made, and are released on `done`, `failed` or `cancelled`. |
-| `review_task(task, approve, feedback?)` | Lead only. Approves (→ `done`, which may unlock dependents) or sends back with feedback (→ `in_progress`). |
+| `review_task(task, approve, feedback?)` | Lead only, and only when review is on for that task. Approves (→ `done`, which may unlock dependents) or sends back with feedback (→ `in_progress`). |
 | `claim_files(paths[], task)` | Takes all the locks or none. If any path is held by someone else, nothing is claimed and the result names the holders. |
 | `release_files(paths[])` | Releases locks early. |
 | `send_message(to, body, task?)` | Messages an agent, the lead, `all` or `human`. |
@@ -177,6 +177,7 @@ A single page served by the AIPAC process that updates live over a WebSocket.
 - **Pause** or **resume** an agent. A paused agent finishes its current tool call and then gets only `paused` from `wait_for_work`.
 - **Force-release** a lock.
 - **Change the lead** of a job.
+- **Toggle review** on or off for a job or a single task, and approve or send back tasks in `review`.
 
 ## 11. Tech stack (designer's call)
 
