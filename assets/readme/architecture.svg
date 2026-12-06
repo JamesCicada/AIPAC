@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 580" role="img" aria-label="Proposed AIPAC architecture">
+<rect width="1000" height="580" rx="20" fill="#0b1729"/>
+<g font-family="Arial,sans-serif" fill="#f4f7fb" text-anchor="middle">
+<text x="500" y="44" font-size="24" font-weight="bold">ONE PROTOCOL. MULTIPLE AGENTS.</text>
+<g fill="#172a43" stroke="#57769a" stroke-width="2">
+<rect x="50" y="80" width="270" height="90" rx="10"/><rect x="365" y="80" width="270" height="90" rx="10"/><rect x="680" y="80" width="270" height="90" rx="10"/>
+</g>
+<g font-size="24" font-weight="bold"><text x="185" y="117">Claude</text><text x="500" y="117">Codex</text><text x="815" y="117">Other agents</text></g>
+<g font-size="17" fill="#a9bed8"><text x="185" y="146">Agent adapter</text><text x="500" y="146">Agent adapter</text><text x="815" y="146">Agent adapter</text></g>
+<g fill="none" stroke="#a9bed8" stroke-width="3"><path d="M185 170V200H500V225M500 170V225M815 170V200H500"/><path d="M500 395V445"/></g>
+<rect x="100" y="225" width="800" height="170" rx="12" fill="#12325a" stroke="#7295ce" stroke-width="2"/>
+<text x="500" y="263" font-size="32" font-weight="bold">AIPAC</text>
+<path d="M555 239h15l-10 15h-15z" fill="#eb3b4c"/>
+<text x="500" y="290" font-size="16" fill="#b7cce9">Communication and coordination layer</text>
+<g fill="#1d436f"><rect x="125" y="316" width="235" height="55" rx="6"/><rect x="382" y="316" width="235" height="55" rx="6"/><rect x="640" y="316" width="235" height="55" rx="6"/></g>
+<g font-size="18"><text x="242" y="349">Message routing</text><text x="500" y="349">Task coordination</text><text x="758" y="349">Shared state</text></g>
+<rect x="150" y="445" width="700" height="88" rx="10" fill="#172a43" stroke="#57769a" stroke-width="2"/>
+<text x="500" y="480" font-size="24" font-weight="bold">Shared workspace</text><text x="500" y="510" font-size="17" fill="#a9bed8">Files · Context · Tasks · Artifacts</text>
+<text x="500" y="560" font-size="14" fill="#a9bed8">CONCEPTUAL ARCHITECTURE · IN DEVELOPMENT</text>
+</g></svg>
