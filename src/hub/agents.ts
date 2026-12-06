@@ -9,10 +9,12 @@ function view(ctx: HubCtx, r: AgentRow): AgentView {
   if (r.paused) status = 'paused';
   else if (silent > offlineAfterSeconds * 1000) status = 'offline';
   else if (silent > quietAfterSeconds * 1000) status = 'quiet';
-  // 'working' (has an in_progress task) is derived in Task 4.
+  const cur = ctx.db.prepare(`SELECT id FROM tasks WHERE assignee = ? AND status = 'in_progress' ORDER BY n LIMIT 1`)
+    .get(r.name) as { id: string } | undefined;
+  if (cur && status === 'listening') status = 'working';
   return {
     name: r.name, vendor: r.vendor, strengths: r.strengths, tags: JSON.parse(r.tags) as string[],
-    status, currentTask: null, lastSeen: r.last_seen, nudge: ctx.config.agents[r.name]?.nudge ?? false,
+    status, currentTask: cur?.id ?? null, lastSeen: r.last_seen, nudge: ctx.config.agents[r.name]?.nudge ?? false,
   };
 }
 

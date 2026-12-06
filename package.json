@@ -12,6 +12,7 @@
   "scripts": {
     "build": "tsc && vite build dashboard",
     "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.test.json",
     "dev": "tsx src/cli.ts start"
   },
   "dependencies": {

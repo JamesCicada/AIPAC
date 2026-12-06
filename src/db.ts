@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   n INTEGER NOT NULL,
   goal TEXT NOT NULL,
   lead TEXT,
-  status TEXT NOT NULL DEFAULT 'open',
+  review INTEGER,
+  status TEXT NOT NULL DEFAULT 'active',
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tasks (
@@ -26,11 +27,14 @@ CREATE TABLE IF NOT EXISTS tasks (
   job_id TEXT NOT NULL REFERENCES jobs(id),
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'todo',
+  status TEXT NOT NULL DEFAULT 'open',
   assignee TEXT,
-  tags TEXT NOT NULL DEFAULT '[]',
+  created_by TEXT NOT NULL,
   depends_on TEXT NOT NULL DEFAULT '[]',
   files TEXT NOT NULL DEFAULT '[]',
+  result TEXT,
+  feedback TEXT,
+  review INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -39,6 +43,7 @@ CREATE TABLE IF NOT EXISTS messages (
   sender TEXT NOT NULL,
   recipient TEXT,
   text TEXT NOT NULL,
+  task TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS locks (
@@ -69,7 +74,7 @@ export function openDb(file: string): Database.Database {
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
   db.prepare(
-    `INSERT OR IGNORE INTO jobs (id, n, goal, lead, status, created_at) VALUES ('J0', 0, 'Unsorted', NULL, 'open', ?)`,
+    `INSERT OR IGNORE INTO jobs (id, n, goal, lead, status, created_at) VALUES ('J0', 0, 'Unsorted', NULL, 'active', ?)`,
   ).run(Date.now());
   return db;
 }

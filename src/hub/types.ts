@@ -8,12 +8,12 @@ export interface AgentView {
   status: AgentStatus; currentTask: string | null; lastSeen: number; nudge: boolean;
 }
 
-export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done' | 'blocked';
-export interface Job { id: string; goal: string; lead: string | null; status: string; createdAt: number }
+export type TaskStatus = 'open' | 'assigned' | 'in_progress' | 'review' | 'done' | 'blocked' | 'failed' | 'cancelled';
+export interface Job { id: string; goal: string; lead: string | null; review: boolean; status: 'active' | 'done' }
 export interface Task {
-  id: string; jobId: string; title: string; description: string; status: string;
-  assignee: string | null; tags: string[]; dependsOn: string[]; files: string[];
-  createdAt: number; updatedAt: number;
+  id: string; job: string; title: string; description: string; assignee: string | null;
+  createdBy: string; status: TaskStatus; dependsOn: string[]; result: string | null; feedback: string | null;
+  files: string[]; review: boolean | null; // null = inherit job
 }
 export interface Message {
   id: number; from: string; to: string | null; text: string; createdAt: number;
