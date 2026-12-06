@@ -1,6 +1,6 @@
 # AIPAC — Design
 
-*Agents In Project, All Collaborating.* Date: 2026-12-05. Status: draft for approval (builder check done).
+*AI Protocol for Agent Collaboration.* Date: 2026-12-05. Status: draft for approval (builder check done).
 
 ## 1. Intent
 
