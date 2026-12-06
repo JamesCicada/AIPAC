@@ -7,6 +7,8 @@ import * as tk from './tasks.js';
 import * as lk from './locks.js';
 import * as msg from './messages.js';
 import * as dl from './delivery.js';
+import { normalizePath } from './paths.js';
+import { HubError } from './types.js';
 
 export class Hub {
   readonly ctx: HubCtx;
@@ -50,6 +52,29 @@ export class Hub {
   locks(): Lock[] { return lk.locks(this.ctx); }
   lockHolder(path: string): Lock | null { return lk.lockHolder(this.ctx, path); }
   sweep(): void { lk.sweep(this.ctx); }
+
+  /** Called by the file watcher with an absolute path. A locked file is a violation only when the lock's task is
+   *  not in_progress (otherwise we assume the holder wrote it). */
+  recordEdit(absPath: string): 'violation' | 'edit' | 'unclaimed' | 'ignored' {
+    let p: string;
+    try { p = normalizePath(this.ctx.projectRoot, absPath); } catch (e) {
+      if (e instanceof HubError) return 'ignored';
+      throw e;
+    }
+    if (/^(\.git|\.aipac|node_modules)(\/|$)/.test(p)) return 'ignored';
+    const lock = this.lockHolder(p);
+    if (!lock) { this.ctx.bus.emit({ type: 'edit', path: p }); return 'unclaimed'; }
+    if (lock.task !== null && this.task(lock.task).status === 'in_progress') {
+      this.ctx.bus.emit({ type: 'edit', path: p });
+      return 'edit';
+    }
+    this.ctx.bus.emit({ type: 'violation', path: p, holder: lock.holder });
+    const body = `⚠ ${p} changed while locked by ${lock.holder}`;
+    const lead = lock.task !== null ? this.jobs().find(j => j.id === this.task(lock.task!).job)?.lead ?? null : null;
+    const to = new Set<string>([lock.holder, lead ?? 'human']);
+    for (const r of to) this.sendMessage('aipac', r, body, lock.task ?? undefined);
+    return 'violation';
+  }
 
   sendMessage(from: string, to: string, body: string, task?: string): Message {
     return msg.sendMessage(this.ctx, from, to, body, task);
