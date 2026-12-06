@@ -18,7 +18,7 @@ export interface Task {
 export interface Message {
   id: number; from: string; to: string | null; text: string; createdAt: number;
 }
-export interface Lock { path: string; holder: string; taskId: string | null; acquiredAt: number; expiresAt: number }
+export interface Lock { path: string; holder: string; task: string | null; claimedAt: number }
 
 export class HubError extends Error {
   constructor(public code: string, message: string) { super(message); this.name = 'HubError'; }

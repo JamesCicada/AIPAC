@@ -1,14 +1,16 @@
 import type Database from 'better-sqlite3';
 import type { Bus } from '../bus.js';
 import type { Config } from '../config.js';
-import type { AgentView, HubCtx, Job, Task, TaskStatus } from './types.js';
+import type { AgentView, HubCtx, Job, Lock, Task, TaskStatus } from './types.js';
 import * as agents from './agents.js';
 import * as tk from './tasks.js';
+import * as lk from './locks.js';
 
 export class Hub {
   readonly ctx: HubCtx;
   constructor(db: Database.Database, bus: Bus, config: Config, projectRoot: string, now: () => number = Date.now) {
     this.ctx = { db, bus, config, projectRoot, now };
+    lk.registerLockRelease(this.ctx, fn => this.onTaskTransition(fn));
   }
   join(name: string, vendor: string, strengths: string, tags: string[] = []): { agent: AgentView; roster: AgentView[] } {
     return agents.join(this.ctx, name, vendor, strengths, tags);
@@ -36,4 +38,13 @@ export class Hub {
   tasks(jobId?: string): Task[] { return tk.tasks(this.ctx, jobId); }
   task(id: string): Task { return tk.getTask(this.ctx, id); }
   onTaskTransition(fn: (task: Task, from: TaskStatus) => void): void { tk.onTaskTransition(this.ctx, fn); }
+
+  claimFiles(agent: string, paths: string[], task?: string): ReturnType<typeof lk.claimFiles> {
+    return lk.claimFiles(this.ctx, agent, paths, task);
+  }
+  releaseFiles(agent: string, paths: string[]): string[] { return lk.releaseFiles(this.ctx, agent, paths); }
+  forceRelease(path: string): void { lk.forceRelease(this.ctx, path); }
+  locks(): Lock[] { return lk.locks(this.ctx); }
+  lockHolder(path: string): Lock | null { return lk.lockHolder(this.ctx, path); }
+  sweep(): void { lk.sweep(this.ctx); }
 }
