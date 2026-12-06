@@ -2,6 +2,7 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runInit } from './init.js';
+import { installFromTerminal } from './install.js';
 import { start } from './start.js';
 
 const USAGE = `Usage: aipac [command]
@@ -9,6 +10,7 @@ const USAGE = `Usage: aipac [command]
 Commands:
   start   Run the AIPAC server and dashboard (default)
   init    Set up this project for AIPAC (MCP configs, instructions, .gitignore)
+  install Add AIPAC to your agents' global MCP config (Claude Code, Codex, Cursor, ...)
   --help  Show this help`;
 
 export async function main(argv: string[]): Promise<number> {
@@ -22,6 +24,7 @@ export async function main(argv: string[]): Promise<number> {
       return -1; // keep running
     }
     if (cmd === 'init') { runInit(process.cwd()); return 0; }
+    if (cmd === 'install') return await installFromTerminal(argv.slice(1));
     if (cmd === '--help' || cmd === '-h' || cmd === 'help') { console.log(USAGE); return 0; }
     console.error(`Unknown command: ${cmd}\n\n${USAGE}`);
     return 1;

@@ -80,8 +80,7 @@ export function runInit(root: string, log: (s: string) => void = console.log): v
   log('  wrote aipac.config.json, .mcp.json (Claude Code), .agents/mcp_config.json (Antigravity)');
   log('  updated CLAUDE.md, AGENTS.md, GEMINI.md and .gitignore');
   log('');
-  log('Codex: add this to ~/.codex/config.toml (AIPAC never writes global config):');
-  log(`[mcp_servers.aipac]\nurl = "${url}"\ntool_timeout_sec = 60`);
+  log('Codex, Cursor and other agents: run "aipac install" to add AIPAC to their global config.');
   log('');
   log('Next: run "aipac start", then tell each agent: listen to AIPAC');
 }

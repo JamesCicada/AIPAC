@@ -28,8 +28,7 @@ describe('runInit', () => {
     }
     expect(rd('.gitignore').split('\n')).toContain('.aipac/');
     const joined = out.join('\n');
-    expect(joined).toContain('[mcp_servers.aipac]\nurl = "http://127.0.0.1:7777/mcp"\ntool_timeout_sec = 60');
-    expect(joined).toContain('~/.codex/config.toml');
+    expect(joined).toContain('aipac install');
   });
 
   test('init twice is idempotent', () => {
