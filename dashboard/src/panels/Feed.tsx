@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { Act } from '../App';
 import type { FeedItem } from '../state';
 import { api } from '../api';
+import { AgentIdentity } from '../AgentIdentity';
 
 const time = (ts: number): string => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function Item({ item }: { item: FeedItem }) {
   if (item.kind === 'violation') {
-    return <div className="feed-item violation"><strong>Violation</strong> <span className="mono">{item.path}</span> was edited without the lock (held by {item.holder}) <span className="ts">{time(item.ts)}</span></div>;
+    return <div className="feed-item violation"><strong>Violation</strong> <span className="mono">{item.path}</span> was edited without the lock (held by <AgentIdentity name={item.holder} />) <span className="ts">{time(item.ts)}</span></div>;
   }
   if (item.kind === 'edit') {
     return <div className="feed-item edit muted"><span className="mono">{item.path}</span> edited <span className="ts">{time(item.ts)}</span></div>;
@@ -16,18 +17,19 @@ function Item({ item }: { item: FeedItem }) {
   const cls = m.from === 'human' ? 'human' : m.from === 'aipac' ? 'system' : '';
   return (
     <div className={`feed-item ${cls}`}>
-      <div className="meta"><strong>{m.from}</strong> → {m.to}{m.task ? ` · ${m.task}` : ''} <span className="ts">{time(m.ts)}</span></div>
+      <div className="meta">{cls ? <strong>{m.from}</strong> : <AgentIdentity name={m.from} />} → {['all', 'lead', 'human'].includes(m.to) ? m.to : <AgentIdentity name={m.to} />}{m.task ? ` · ${m.task}` : ''} <span className="ts">{time(m.ts)}</span></div>
       <div className="body">{m.body}</div>
     </div>
   );
 }
 
-export function Feed({ feed, agents, act }: { feed: FeedItem[]; agents: string[]; act: Act }) {
+export function Feed({ feed, agents, act, composeTo, readOnly = false }: { feed: FeedItem[]; agents: string[]; act: Act; composeTo?: string; readOnly?: boolean }) {
   const [to, setTo] = useState('all');
   const [body, setBody] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (composeTo) { setTo(composeTo); input.current?.focus(); } }, [composeTo]);
 
   useEffect(() => {
     const el = box.current;
@@ -54,7 +56,7 @@ export function Feed({ feed, agents, act }: { feed: FeedItem[]; agents: string[]
         {feed.length === 0 && <p className="empty">Nothing yet.</p>}
         {feed.map((it, i) => <Item key={it.kind === 'message' ? `m${it.message.id}` : `${it.kind}${i}`} item={it} />)}
       </div>
-      <div className="composer">
+      <fieldset className="composer" disabled={readOnly}>
         <select value={to} onChange={e => setTo(e.target.value)} aria-label="Send to">
           <option value="all">all</option>
           <option value="lead">lead</option>
@@ -64,7 +66,7 @@ export function Feed({ feed, agents, act }: { feed: FeedItem[]; agents: string[]
           onChange={e => setBody(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
         <button className="ok" onClick={send} disabled={!body.trim()}>Send</button>
-      </div>
+      </fieldset>
     </div>
   );
 }

@@ -14,11 +14,13 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.test.json",
     "dev": "tsx src/cli.ts start",
+    "demo": "vite dashboard --host 127.0.0.1 --open /?demo=1",
     "mcp:install": "tsx src/cli.ts install"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.3.8",
+    "@lobehub/icons": "^6.21.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "^13.2.0",
     "chokidar": "^6.0.0",
