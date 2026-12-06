@@ -56,6 +56,8 @@ export function App() {
 
   const job = jobs.find(j => j.id === jobSel) ?? jobs.find(j => j.status === 'active') ?? jobs[0] ?? null;
   const agentNames = Object.keys(state.agents).sort();
+  const leadStatus = job?.lead ? state.agents[job.lead]?.status : undefined;
+  const leadAway = job !== null && job.status === 'active' && (leadStatus === 'quiet' || leadStatus === 'offline');
 
   return (
     <div className="app">
@@ -71,10 +73,11 @@ export function App() {
           <>
             <label>Lead{' '}
               <select value={job.lead ?? ''} onChange={e => act(() => api.lead(job.id, e.target.value))}>
-                {!job.lead && <option value="">(none)</option>}
+                {!job.lead && <option value="" disabled>choose a lead…</option>}
                 {agentNames.map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>
+            {leadAway && <span className="lead-away" role="status">lead {job.lead} is {leadStatus} — change lead</span>}
             <label className="check"><input type="checkbox" checked={job.review} onChange={e => act(() => api.jobReview(job.id, e.target.checked))} /> Review required</label>
           </>
         )}

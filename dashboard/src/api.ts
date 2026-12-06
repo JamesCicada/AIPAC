@@ -9,8 +9,11 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await r.text();
-  const json = text ? JSON.parse(text) : null;
-  if (!r.ok) throw new Error(json?.message ?? `request failed (${r.status})`);
+  let json: { message?: unknown } | null = null;
+  try { json = text ? JSON.parse(text) : null; } catch {
+    throw new Error(`request failed (${r.status})`);
+  }
+  if (!r.ok) throw new Error(typeof json?.message === 'string' ? json.message : `request failed (${r.status})`);
   return json as T;
 }
 
