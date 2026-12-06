@@ -1,4 +1,4 @@
-import { HubError, type HubCtx, type Lock, type Task, type TaskStatus } from './types.js';
+import { type HubCtx, type Lock, type Task, type TaskStatus } from './types.js';
 import { getAgent } from './agents.js';
 import { getTask } from './tasks.js';
 import { normalizePath, overlaps } from './paths.js';
@@ -33,19 +33,23 @@ export function claimFiles(ctx: HubCtx, agent: string, paths: string[], task?: s
   }
   if (conflicts.length > 0) return { ok: false, conflicts };
   const now = ctx.now();
-  for (const p of wanted) {
-    const own = existing.find(l => l.holder === agent && l.path === p);
-    if (own) {
-      if (task !== undefined && own.task !== task) {
-        ctx.db.prepare('UPDATE locks SET task_id = ? WHERE path = ?').run(task, p);
-        ctx.bus.emit({ type: 'lock', path: p, lock: { ...own, task } });
+  const events: { path: string; lock: Lock }[] = [];
+  ctx.db.transaction(() => {
+    for (const p of wanted) {
+      const own = existing.find(l => l.holder === agent && l.path === p);
+      if (own) {
+        if (task !== undefined && own.task !== task) {
+          ctx.db.prepare('UPDATE locks SET task_id = ? WHERE path = ?').run(task, p);
+          events.push({ path: p, lock: { ...own, task } });
+        }
+        continue;
       }
-      continue;
+      if (existing.some(l => l.holder === agent && l.path.endsWith('/') && p.startsWith(l.path))) continue; // covered by own dir lock
+      ctx.db.prepare('INSERT INTO locks (path, holder, task_id, claimed_at) VALUES (?, ?, ?, ?)').run(p, agent, task ?? null, now);
+      events.push({ path: p, lock: { path: p, holder: agent, task: task ?? null, claimedAt: now } });
     }
-    if (existing.some(l => l.holder === agent && l.path.endsWith('/') && p.startsWith(l.path))) continue; // covered by own dir lock
-    ctx.db.prepare('INSERT INTO locks (path, holder, task_id, claimed_at) VALUES (?, ?, ?, ?)').run(p, agent, task ?? null, now);
-    ctx.bus.emit({ type: 'lock', path: p, lock: { path: p, holder: agent, task: task ?? null, claimedAt: now } });
-  }
+  })();
+  for (const e of events) ctx.bus.emit({ type: 'lock', ...e });
   return { ok: true, claimed: wanted };
 }
 
@@ -72,11 +76,11 @@ export function sweep(ctx: HubCtx): void {
   for (const l of all(ctx)) {
     let lastSeen = 0;
     try { lastSeen = getAgent(ctx, l.holder).lastSeen; } catch { /* holder gone: expire */ }
-    let inProgress = false;
+    let active = false; // task being worked on or awaiting review keeps the longer TTL
     if (l.task !== null) {
-      try { inProgress = getTask(ctx, l.task).status === 'in_progress'; } catch { /* unknown task */ }
+      try { const s = getTask(ctx, l.task).status; active = s === 'in_progress' || s === 'review'; } catch { /* unknown task */ }
     }
-    const ttl = (inProgress ? inProgressLockTtlSeconds : lockTtlSeconds) * 1000;
+    const ttl = (active ? inProgressLockTtlSeconds : lockTtlSeconds) * 1000;
     if (now - lastSeen > ttl) drop(ctx, l.path);
   }
 }

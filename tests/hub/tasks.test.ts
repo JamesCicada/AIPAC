@@ -10,7 +10,7 @@ beforeEach(() => {
   m.hub.join('gemini', 'google', 'ui');
 });
 const msgs = (to: string) =>
-  m.db.prepare('SELECT sender, text, task FROM messages WHERE recipient = ? ORDER BY id').all(to) as { sender: string; text: string; task: string }[];
+  m.db.prepare('SELECT sender, body AS text, task FROM messages WHERE recipient = ? ORDER BY id').all(to) as { sender: string; text: string; task: string }[];
 const code = (c: string) => expect.objectContaining({ code: c });
 
 test('startJob makes actor lead, review defaults to config', () => {

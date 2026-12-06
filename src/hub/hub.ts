@@ -1,16 +1,19 @@
 import type Database from 'better-sqlite3';
 import type { Bus } from '../bus.js';
 import type { Config } from '../config.js';
-import type { AgentView, HubCtx, Job, Lock, Task, TaskStatus } from './types.js';
+import type { AgentView, HubCtx, Job, Lock, Message, Task, TaskStatus, WaitResult, WorkItem } from './types.js';
 import * as agents from './agents.js';
 import * as tk from './tasks.js';
 import * as lk from './locks.js';
+import * as msg from './messages.js';
+import * as dl from './delivery.js';
 
 export class Hub {
   readonly ctx: HubCtx;
   constructor(db: Database.Database, bus: Bus, config: Config, projectRoot: string, now: () => number = Date.now) {
     this.ctx = { db, bus, config, projectRoot, now };
     lk.registerLockRelease(this.ctx, fn => this.onTaskTransition(fn));
+    dl.registerTaskQueue(this.ctx, fn => tk.onTaskTransition(this.ctx, fn));
   }
   join(name: string, vendor: string, strengths: string, tags: string[] = []): { agent: AgentView; roster: AgentView[] } {
     return agents.join(this.ctx, name, vendor, strengths, tags);
@@ -47,4 +50,13 @@ export class Hub {
   locks(): Lock[] { return lk.locks(this.ctx); }
   lockHolder(path: string): Lock | null { return lk.lockHolder(this.ctx, path); }
   sweep(): void { lk.sweep(this.ctx); }
+
+  sendMessage(from: string, to: string, body: string, task?: string): Message {
+    return msg.sendMessage(this.ctx, from, to, body, task);
+  }
+  messages(limit?: number): Message[] { return msg.messages(this.ctx, limit); }
+  waitForWork(agent: string, timeoutMs: number, signal?: AbortSignal): Promise<WaitResult> {
+    return dl.waitForWork(this.ctx, agent, timeoutMs, signal);
+  }
+  pending(agent: string): WorkItem[] { return dl.pending(this.ctx, agent); }
 }

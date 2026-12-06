@@ -97,6 +97,15 @@ test('in_progress lock survives 10 min silence, expires after 30', () => {
   expect(hub().lockHolder('a.ts')).toBeNull();
   expect(lockEvents().at(-1)).toMatchObject({ path: 'a.ts', lock: null });
 });
+test('lock of task in review survives 10 min silence', () => {
+  const t = activeTask();
+  hub().claimFiles('codex', ['a.ts'], t.id);
+  hub().updateTask('codex', t.id, 'review', 'ok');
+  m.clock.advance(601_000); hub().sweep();
+  expect(hub().lockHolder('a.ts')).not.toBeNull();
+  m.clock.advance(1_200_000); hub().sweep(); // 1801s total
+  expect(hub().lockHolder('a.ts')).toBeNull();
+});
 test('lock without in_progress task expires after 600s', () => {
   hub().claimFiles('codex', ['a.ts']);
   m.clock.advance(599_000); hub().sweep();

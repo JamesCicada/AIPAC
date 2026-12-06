@@ -1,5 +1,6 @@
-import { HubError, type HubCtx, type Job, type Message, type Task, type TaskStatus } from './types.js';
+import { HubError, type HubCtx, type Job, type Task, type TaskStatus } from './types.js';
 import { getAgent } from './agents.js';
+import { sendMessage } from './messages.js';
 
 interface JobRow { id: string; goal: string; lead: string | null; review: number | null; status: string }
 interface TaskRow {
@@ -7,7 +8,8 @@ interface TaskRow {
   created_by: string; depends_on: string; files: string; result: string | null; feedback: string | null;
   review: number | null;
 }
-type Listener = (task: Task, from: TaskStatus) => void;
+/** `before` is the task as it was; undefined when the task was just created. */
+type Listener = (task: Task, from: TaskStatus, before?: Task) => void;
 const listeners = new WeakMap<HubCtx, Listener[]>();
 
 export function onTaskTransition(ctx: HubCtx, fn: Listener): void {
@@ -56,20 +58,10 @@ function checkActor(ctx: HubCtx, actor: string): void {
   if (actor !== 'human') getAgent(ctx, actor);
 }
 
-/** Temporary: Task 6 replaces this with sendMessage. */
-export function postSystemMessage(ctx: HubCtx, from: string, to: string, body: string, task: string | null): Message {
-  const createdAt = ctx.now();
-  const info = ctx.db.prepare('INSERT INTO messages (sender, recipient, text, task, created_at) VALUES (?, ?, ?, ?, ?)')
-    .run(from, to, body, task, createdAt);
-  const message: Message = { id: Number(info.lastInsertRowid), from, to, text: body, createdAt };
-  ctx.bus.emit({ type: 'message', message });
-  return message;
-}
-
-function emitTask(ctx: HubCtx, task: Task, from: TaskStatus): void {
+function emitTask(ctx: HubCtx, task: Task, from: TaskStatus, before?: Task): void {
   ctx.bus.emit({ type: 'task', task });
   for (const fn of listeners.get(ctx) ?? []) {
-    try { fn(task, from); } catch (err) { console.error('[aipac] task transition listener failed', err); }
+    try { fn(task, from, before); } catch (err) { console.error('[aipac] task transition listener failed', err); }
   }
 }
 function emitAgent(ctx: HubCtx, name: string | null): void {
@@ -126,7 +118,7 @@ function transition(ctx: HubCtx, before: Task, status: TaskStatus, set: Partial<
   ctx.db.prepare(`UPDATE tasks SET ${keys.map(k => `${k} = ?`).join(', ')} WHERE id = ?`)
     .run(...Object.values(cols) as (string | number | null)[], before.id);
   const task = getTask(ctx, before.id);
-  emitTask(ctx, task, before.status);
+  emitTask(ctx, task, before.status, before);
   emitAgent(ctx, before.assignee);
   if (task.assignee !== before.assignee) emitAgent(ctx, task.assignee);
   return task;
@@ -154,7 +146,7 @@ function notifyDependents(ctx: HubCtx, task: Task): void {
   for (const dep of tasks(ctx)) {
     if (!dep.dependsOn.includes(task.id) || dep.status === 'done' || dep.status === 'cancelled') continue;
     const lead = getJob(ctx, dep.job).lead ?? 'human';
-    postSystemMessage(ctx, 'aipac', lead, `${dep.id} is waiting on ${task.id}, which is ${task.status}`, dep.id);
+    sendMessage(ctx, 'aipac', lead, `${dep.id} is waiting on ${task.id}, which is ${task.status}`, dep.id);
   }
 }
 
@@ -184,7 +176,7 @@ export function updateTask(
     const lead = getJob(ctx, t.job).lead;
     if (!effectiveReview(ctx, t) || t.assignee === lead) return transition(ctx, t, 'done', res);
     const next = transition(ctx, t, 'review', res);
-    if (lead) postSystemMessage(ctx, 'aipac', lead, `${t.id} ready for review: ${next.result ?? ''}`, t.id);
+    if (lead) sendMessage(ctx, 'aipac', lead, `${t.id} ready for review: ${next.result ?? ''}`, t.id);
     return next;
   }
   const next = transition(ctx, t, status, res);
@@ -202,7 +194,7 @@ export function reviewTask(ctx: HubCtx, actor: string, taskId: string, approve: 
   const busy = t.assignee !== null && ctx.db.prepare(
     `SELECT 1 FROM tasks WHERE assignee = ? AND status = 'in_progress' AND id != ?`).get(t.assignee, t.id) !== undefined;
   const next = transition(ctx, t, busy ? 'assigned' : 'in_progress', { feedback: feedback ?? '' });
-  if (t.assignee) postSystemMessage(ctx, actor, t.assignee, `${t.id} needs changes: ${feedback ?? ''}`, t.id);
+  if (t.assignee) sendMessage(ctx, actor, t.assignee, `${t.id} needs changes: ${feedback ?? ''}`, t.id);
   return next;
 }
 
@@ -211,7 +203,7 @@ export function cancelTask(ctx: HubCtx, actor: string, taskId: string): Task {
   const t = getTask(ctx, taskId);
   if (t.status === 'done' || t.status === 'cancelled') throw new HubError('bad_status', `${t.id} is already ${t.status}.`);
   const next = transition(ctx, t, 'cancelled');
-  if (t.assignee) postSystemMessage(ctx, actor, t.assignee, `${t.id} was cancelled`, t.id);
+  if (t.assignee) sendMessage(ctx, actor, t.assignee, `${t.id} was cancelled`, t.id);
   notifyDependents(ctx, next);
   return next;
 }

@@ -15,9 +15,9 @@ export interface Task {
   createdBy: string; status: TaskStatus; dependsOn: string[]; result: string | null; feedback: string | null;
   files: string[]; review: boolean | null; // null = inherit job
 }
-export interface Message {
-  id: number; from: string; to: string | null; text: string; createdAt: number;
-}
+export interface Message { id: number; from: string; to: string; body: string; task: string | null; ts: number }
+export type WorkItem = { kind: 'message'; message: Message } | { kind: 'task'; task: Task };
+export type WaitResult = { type: 'work'; items: WorkItem[] } | { type: 'idle' } | { type: 'paused' };
 export interface Lock { path: string; holder: string; task: string | null; claimedAt: number }
 
 export class HubError extends Error {
