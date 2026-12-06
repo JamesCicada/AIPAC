@@ -154,6 +154,26 @@ test('stale task row is dropped silently on delivery', async () => {
   expect((m.db.prepare(`SELECT COUNT(*) AS c FROM queue WHERE kind = 'task'`).get() as { c: number }).c).toBe(0);
 });
 
+test('delivered rows are pruned from the queue; aborted take prunes nothing', async () => {
+  hub.sendMessage('claude', 'codex', 'a');
+  hub.createTask('claude', { title: 't', description: '', assignee: 'codex' });
+  const count = () => (m.db.prepare('SELECT COUNT(*) AS c FROM queue').get() as { c: number }).c;
+  const ac = new AbortController(); ac.abort();
+  await hub.waitForWork('codex', 50_000, ac.signal);
+  expect(count()).toBe(2);
+  expect(items(await hub.waitForWork('codex', 50_000))).toHaveLength(2);
+  expect(count()).toBe(0);
+});
+
+test('one bad task row is dropped without breaking delivery', async () => {
+  const t = hub.createTask('claude', { title: 'a', description: '', assignee: 'codex' });
+  m.db.prepare(`UPDATE tasks SET depends_on = '["T999"]' WHERE id = ?`).run(t.id); // dangling dependency
+  hub.sendMessage('claude', 'codex', 'still here');
+  expect(bodies(hub.pending('codex'))).toEqual(['still here']);
+  expect(bodies(items(await hub.waitForWork('codex', 50_000)))).toEqual(['still here']);
+  expect((m.db.prepare('SELECT COUNT(*) AS c FROM queue').get() as { c: number }).c).toBe(0);
+});
+
 test('review rejection feedback and review-ready notice are queued', () => {
   hub.startJob('claude', 'g');
   const t = hub.createTask('claude', { title: 'a', description: '', assignee: 'codex' });
@@ -245,18 +265,24 @@ test('queue survives restart', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'aipac-'));
   const dbFile = join(dir, 'aipac.db');
   try {
-    const a = makeHub({}, { dbFile });
+    const a = makeHub({}, { dbFile, projectRoot: dir });
     a.hub.join('claude', 'anthropic', 'lead'); a.hub.join('codex', 'openai', 'backend');
+    a.hub.startJob('claude', 'g');
     a.hub.sendMessage('claude', 'codex', 'persisted');
+    const t = a.hub.createTask('claude', { title: 'survives', description: '', assignee: 'codex' }); // left undelivered
+    expect(a.hub.claimFiles('codex', ['src/a.ts'], t.id)).toMatchObject({ ok: true });
     a.db.close();
-    const b = makeHub({}, { dbFile });
-    expect(bodies(items(await b.hub.waitForWork('codex', 50_000)))).toEqual(['persisted']);
+    const b = makeHub({}, { dbFile, projectRoot: dir });
+    const got = items(await b.hub.waitForWork('codex', 50_000));
+    expect(bodies(got)).toEqual(['persisted', `task:${t.id}`]);
+    expect(got[1]).toMatchObject({ kind: 'task', task: { id: t.id, title: 'survives', assignee: 'codex' } });
+    expect(b.hub.lockHolder('src/a.ts')).toMatchObject({ path: 'src/a.ts', holder: 'codex', task: t.id });
     expect(b.hub.pending('codex')).toEqual([]);
     b.db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 20_000); // file-DB I/O on Windows can spike under disk/AV load
 
 test('nudge agent emits nudge event on queue', () => {
   hub.join('nudgy', 'other', 'x');

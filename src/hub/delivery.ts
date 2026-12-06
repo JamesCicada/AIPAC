@@ -68,8 +68,10 @@ function collect(ctx: HubCtx, agent: string): Collected {
       (message.from === 'human' ? human : other).push([r.id, { kind: 'message', message }]);
     } else {
       let task: Task;
-      try { task = getTask(ctx, r.ref); } catch { stale.push(r.id); continue; }
-      if (task.assignee !== agent || !isDeliverable(ctx, task)) { stale.push(r.id); continue; }
+      try {
+        task = getTask(ctx, r.ref);
+        if (task.assignee !== agent || !isDeliverable(ctx, task)) { stale.push(r.id); continue; }
+      } catch { stale.push(r.id); continue; } // one bad row must not break the agent's queue
       work.push([r.id, { kind: 'task', task }]);
     }
   }
@@ -82,7 +84,7 @@ export function pending(ctx: HubCtx, agent: string): WorkItem[] {
   return collect(ctx, agent).items;
 }
 
-/** Take the agent's pending items, marking them delivered unless the caller has gone away. */
+/** Take the agent's pending items, removing their rows unless the caller has gone away. */
 function take(ctx: HubCtx, agent: string, signal?: AbortSignal): WorkItem[] {
   const c = collect(ctx, agent);
   const aborted = signal?.aborted ?? false;
@@ -90,8 +92,7 @@ function take(ctx: HubCtx, agent: string, signal?: AbortSignal): WorkItem[] {
     const del = ctx.db.prepare('DELETE FROM queue WHERE id = ?');
     for (const id of c.stale) del.run(id);
     if (aborted) return;
-    const mark = ctx.db.prepare('UPDATE queue SET delivered = 1 WHERE id = ?');
-    for (const id of c.deliver) mark.run(id);
+    for (const id of c.deliver) del.run(id); // delivered rows are pruned, so the queue only holds pending work
   })();
   return aborted ? [] : c.items;
 }
