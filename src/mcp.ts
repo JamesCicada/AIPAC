@@ -75,14 +75,15 @@ export function buildMcpServer(hub: Hub, config: Config, signal?: AbortSignal): 
     { agent, task: z.string(), approve: z.boolean(), feedback: z.string().optional() }, true,
     ({ agent: a, task, approve, feedback }) => ok(hub.reviewTask(a, task, approve, feedback)));
 
-  tool('claim_files', 'Claim files before editing them.',
+  tool('claim_files', 'Claim files (all or none) before editing them, after update_task(task, in_progress). '
+    + 'task defaults to your in_progress task. A path ending in / locks a directory.',
     { agent, paths: z.array(z.string()), task: z.string().optional() }, true,
     ({ agent: a, paths, task }) => ok(hub.claimFiles(a, paths, task)));
 
   tool('release_files', 'Release files you hold.', { agent, paths: z.array(z.string()) }, true,
     ({ agent: a, paths }) => ok({ released: hub.releaseFiles(a, paths) }));
 
-  tool('send_message', 'Send a message to an agent (or "human").',
+  tool('send_message', 'Send a message. to: an agent name, "lead" (your job lead), "all" (every other agent) or "human".',
     { agent, to: z.string(), body: z.string(), task: z.string().optional() }, true,
     ({ agent: a, to, body, task }) => ok(hub.sendMessage(a, to, body, task)));
 

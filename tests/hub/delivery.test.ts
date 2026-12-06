@@ -67,17 +67,72 @@ test('a message sent after timeout stays pending', async () => {
   expect(bodies(hub.pending('codex'))).toEqual(['late']);
 });
 
-test('paused returns paused', async () => {
+test('paused wait blocks until timeout, then returns paused; work stays queued', async () => {
+  vi.useFakeTimers();
   hub.sendMessage('claude', 'codex', 'x');
   hub.setPaused('codex', true);
-  expect(await hub.waitForWork('codex', 50_000)).toEqual({ type: 'paused' });
-  expect(hub.pending('codex')).toHaveLength(1);
+  let done: WaitResult | undefined;
+  const p = hub.waitForWork('codex', 50_000).then(r => { done = r; return r; });
+  await vi.advanceTimersByTimeAsync(10_000);
+  hub.sendMessage('human', 'codex', 'more'); // new work does not wake a paused agent
+  await vi.advanceTimersByTimeAsync(39_999);
+  expect(done).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await p).toEqual({ type: 'paused' });
+  expect(hub.pending('codex')).toHaveLength(2);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
-test('pausing a waiting agent resolves paused', async () => {
-  const p = hub.waitForWork('codex', 50_000);
+test('resume mid-wait delivers pending work in the same call', async () => {
+  vi.useFakeTimers();
+  hub.sendMessage('claude', 'codex', 'x');
   hub.setPaused('codex', true);
+  const p = hub.waitForWork('codex', 50_000);
+  await vi.advanceTimersByTimeAsync(5_000);
+  hub.setPaused('codex', false);
+  expect(bodies(items(await p))).toEqual(['x']);
+  expect(hub.pending('codex')).toEqual([]);
+});
+
+test('resume mid-wait with nothing pending keeps waiting, then idle (or work if it arrives)', async () => {
+  vi.useFakeTimers();
+  hub.setPaused('codex', true);
+  let done: WaitResult | undefined;
+  const p = hub.waitForWork('codex', 50_000).then(r => { done = r; return r; });
+  await vi.advanceTimersByTimeAsync(5_000);
+  hub.setPaused('codex', false);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(done).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(44_000);
+  expect(await p).toEqual({ type: 'idle' });
+  hub.setPaused('codex', true);
+  const q = hub.waitForWork('codex', 50_000);
+  hub.setPaused('codex', false);
+  hub.sendMessage('claude', 'codex', 'late');
+  expect(bodies(items(await q))).toEqual(['late']);
+});
+
+test('pausing a waiting agent keeps it blocked and returns paused at timeout', async () => {
+  vi.useFakeTimers();
+  let done: WaitResult | undefined;
+  const p = hub.waitForWork('codex', 50_000).then(r => { done = r; return r; });
+  hub.setPaused('codex', true);
+  hub.sendMessage('claude', 'codex', 'held');
+  await vi.advanceTimersByTimeAsync(49_999);
+  expect(done).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1);
   expect(await p).toEqual({ type: 'paused' });
+  expect(bodies(hub.pending('codex'))).toEqual(['held']);
+});
+
+test('a paused wait is still superseded and aborted as before', async () => {
+  hub.setPaused('codex', true);
+  const p1 = hub.waitForWork('codex', 50_000);
+  const ac = new AbortController();
+  const p2 = hub.waitForWork('codex', 50_000, ac.signal);
+  expect(await p1).toEqual({ type: 'idle' });
+  ac.abort();
+  expect(await p2).toEqual({ type: 'idle' });
 });
 
 test('waitForWork touches the agent and rejects unknown agents', async () => {

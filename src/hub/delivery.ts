@@ -105,14 +105,22 @@ function waitersOf(ctx: HubCtx): Map<string, Waiter> {
   return m;
 }
 
+/**
+ * Block until work arrives or the timeout. While the agent is paused nothing is delivered: the wait keeps blocking
+ * (no busy loop) and returns `paused` at the timeout if still paused. Resuming wakes the waiter: pending work is
+ * delivered in that same call, otherwise it keeps waiting until the timeout (→ idle). A newer wait or an abort
+ * ends the call with idle.
+ */
 export async function waitForWork(ctx: HubCtx, agent: string, timeoutMs: number, signal?: AbortSignal): Promise<WaitResult> {
   touch(ctx, agent); // throws unknown_agent
   const waiters = waitersOf(ctx);
   waiters.get(agent)?.finish({ type: 'idle' }); // a newer wait supersedes the older one
-  if (getAgent(ctx, agent).status === 'paused') return { type: 'paused' };
   if (signal?.aborted) return { type: 'idle' };
-  const now = take(ctx, agent, signal);
-  if (now.length > 0) return { type: 'work', items: now };
+  let paused = getAgent(ctx, agent).status === 'paused';
+  if (!paused) {
+    const now = take(ctx, agent, signal);
+    if (now.length > 0) return { type: 'work', items: now };
+  }
 
   return new Promise<WaitResult>(resolve => {
     let done = false;
@@ -133,7 +141,7 @@ export async function waitForWork(ctx: HubCtx, agent: string, timeoutMs: number,
     };
     const check = (): void => {
       scheduled = false;
-      if (done) return;
+      if (done || paused) return;
       try {
         const items = take(ctx, agent, signal);
         if (items.length > 0) waiter.finish({ type: 'work', items });
@@ -142,16 +150,21 @@ export async function waitForWork(ctx: HubCtx, agent: string, timeoutMs: number,
         waiter.finish({ type: 'idle' });
       }
     };
+    const schedule = (): void => {
+      // Deliver after the current synchronous operation completes, batching rows queued together.
+      if (!scheduled) { scheduled = true; queueMicrotask(check); }
+    };
     off = ctx.bus.on(e => {
       if (done) return;
       if (e.type === 'queued' && e.agent === agent) {
-        // Deliver after the current synchronous operation completes, batching rows queued together.
-        if (!scheduled) { scheduled = true; queueMicrotask(check); }
-      } else if (e.type === 'agent' && e.agent.name === agent && e.agent.status === 'paused') {
-        waiter.finish({ type: 'paused' });
+        if (!paused) schedule();
+      } else if (e.type === 'agent' && e.agent.name === agent) {
+        const nowPaused = e.agent.status === 'paused';
+        if (paused && !nowPaused) { paused = false; schedule(); } // resumed: deliver anything pending
+        else paused = nowPaused;
       }
     });
-    timer = setTimeout(() => waiter.finish({ type: 'idle' }), timeoutMs);
+    timer = setTimeout(() => waiter.finish(paused ? { type: 'paused' } : { type: 'idle' }), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     waiters.set(agent, waiter);
   });

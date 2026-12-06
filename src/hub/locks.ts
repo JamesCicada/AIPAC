@@ -22,8 +22,9 @@ function drop(ctx: HubCtx, path: string): void {
 
 export function claimFiles(ctx: HubCtx, agent: string, paths: string[], task?: string):
   { ok: true; claimed: string[] } | { ok: false; conflicts: { path: string; holder: string }[] } {
-  getAgent(ctx, agent);
+  const holder = getAgent(ctx, agent);
   if (task !== undefined) getTask(ctx, task);
+  else task = holder.currentTask ?? undefined; // default: tie the lock to the agent's in_progress task
   const wanted = [...new Set(paths.map(p => normalizePath(ctx.projectRoot, p)))];
   const existing = all(ctx);
   const conflicts: { path: string; holder: string }[] = [];

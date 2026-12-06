@@ -80,9 +80,9 @@ test('locks released on failed and cancelled', () => {
   expect(hub().locks()).toEqual([]);
 });
 test('locks kept while task blocked; other tasks locks untouched', () => {
+  hub().claimFiles('codex', ['free.ts']); // nothing in progress yet: untied
   const t = activeTask();
   hub().claimFiles('codex', ['a.ts'], t.id);
-  hub().claimFiles('codex', ['free.ts']);
   hub().updateTask('codex', t.id, 'blocked');
   expect(hub().locks()).toHaveLength(2);
   hub().updateTask('codex', t.id, 'failed');

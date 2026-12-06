@@ -89,3 +89,20 @@ test('real fs: writing a file triggers recordEdit', async () => {
     await w.close();
   }
 }, 15000);
+
+test('protocol flow (in_progress → claim without task → edit) is a plain edit, no messages', () => {
+  m.hub.startJob('claude', 'g');
+  const t = m.hub.createTask('claude', { title: 't', description: '', assignee: 'codex' });
+  m.hub.updateTask('codex', t.id, 'in_progress');
+  m.hub.claimFiles('codex', ['src/a.ts']); // no task argument
+  expect(m.hub.lockHolder('src/a.ts')?.task).toBe(t.id);
+  expect(m.hub.recordEdit(abs('src/a.ts'))).toBe('edit');
+  expect(m.events.some(e => e.type === 'violation')).toBe(false);
+  expect(m.hub.messages()).toEqual([]);
+  expect(m.hub.pending('claude')).toEqual([]);
+});
+
+test('claim without task and nothing in progress stays untied', () => {
+  m.hub.claimFiles('codex', ['src/z.ts']);
+  expect(m.hub.lockHolder('src/z.ts')?.task).toBeNull();
+});
