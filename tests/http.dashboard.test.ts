@@ -107,6 +107,46 @@ describe('dashboard api', () => {
     expect(outcome).not.toBe('open');
   });
 
+  test('percent-encoded paths cannot bypass auth', async () => {
+    for (const p of ['/%61pi/state', '/api%2Fstate', '/%41pi/state']) {
+      const r = await fetch(url + p);
+      expect(r.status, p).not.toBe(200);
+      await r.arrayBuffer();
+    }
+    expect((await fetch(url + '/%61pi/state')).status).toBe(401);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/%77s`);
+    const outcome = await new Promise<string>(res => {
+      ws.addEventListener('open', () => res('open'));
+      ws.addEventListener('error', () => res('error'));
+      ws.addEventListener('close', () => res('close'));
+    });
+    expect(outcome).not.toBe('open');
+  });
+
+  test('ws upgrade with valid token but bad Origin or Host is rejected', async () => {
+    const attempt = (headers: Record<string, string>): Promise<number> => new Promise(resolve => {
+      const req = http.request({ host: '127.0.0.1', port, path: `/ws?token=${TOKEN}`, method: 'GET', headers: {
+        Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers } });
+      req.on('upgrade', (_res, sock) => { sock.destroy(); resolve(101); });
+      req.on('response', res => { res.resume(); resolve(res.statusCode ?? 0); });
+      req.on('error', () => resolve(0));
+      req.end();
+    });
+    expect(await attempt({ Origin: 'http://evil.com' })).toBe(403);
+    expect(await attempt({ Host: 'evil.com' })).toBe(403);
+    expect(await attempt({ Origin: `http://127.0.0.1:${port}` })).toBe(101);
+  });
+
+  test('createApp requires a token', async () => {
+    await expect(createApp({ hub, config: DEFAULT_CONFIG, token: '' })).rejects.toThrow(/token/);
+  });
+
+  test('prototype-poisoning JSON body is rejected', async () => {
+    const r = await fetch(url + '/api/message', { method: 'POST', headers: { 'content-type': 'application/json', 'x-aipac-token': TOKEN },
+      body: '{"to":"codex","body":"x","__proto__":{"a":1}}' });
+    expect(r.status).toBe(400); await r.arrayBuffer();
+  });
+
   test('assign, cancel, review, lead, review-mode, lock release change hub state', async () => {
     hub.join('gemini', 'google', 'ui');
     const t = (await api('POST', '/api/task', { title: 'a', description: 'd' })).json;

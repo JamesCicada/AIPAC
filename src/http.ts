@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
@@ -14,6 +14,7 @@ export interface AppOpts { hub: Hub; config: Config; token: string; dashboardDir
 
 export async function createApp(opts: AppOpts): Promise<FastifyInstance> {
   const { hub, config } = opts;
+  if (typeof opts.token !== 'string' || opts.token.length === 0) throw new Error('createApp: token is required');
   const app = Fastify({ logger: false });
   // Must be registered before any hooks: otherwise a pre-upgrade rejection leaves close() hanging.
   await app.register(websocket);
@@ -44,15 +45,13 @@ export async function createApp(opts: AppOpts): Promise<FastifyInstance> {
     const g = Buffer.from(given);
     return g.length === tokenBuf.length && timingSafeEqual(g, tokenBuf);
   };
-  app.addHook('onRequest', async (req, reply) => {
-    const path = req.url.split('?')[0] ?? '';
-    if (path !== '/ws' && !path.startsWith('/api/')) return;
+  const tokenCheck = async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const q = (req.query as Record<string, unknown> | undefined)?.token;
     const h = req.headers['x-aipac-token'];
     if (!tokenOk(h) && !tokenOk(q)) {
-      return reply.code(401).send({ code: 'unauthorized', message: 'missing or invalid token' });
+      await reply.code(401).send({ code: 'unauthorized', message: 'missing or invalid token' });
     }
-  });
+  };
 
   app.setErrorHandler((err: unknown, _req, reply) => {
     if (err instanceof HubError) return reply.code(400).send({ code: err.code, message: err.message });
@@ -68,56 +67,63 @@ export async function createApp(opts: AppOpts): Promise<FastifyInstance> {
   });
 
   // Tolerate empty JSON bodies (e.g. POST /cancel sent with a JSON content-type but no payload).
+  const defaultJson = app.getDefaultJsonParser('error', 'error');
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
     if (body === '') return done(null, undefined);
-    try { done(null, JSON.parse(body as string)); } catch { done(Object.assign(new Error('invalid JSON body'), { statusCode: 400 }), undefined); }
+    defaultJson(_req, body as string, (err, parsed) => {
+      done(err ? Object.assign(err, { statusCode: 400 }) : null, parsed);
+    });
   });
 
   const str = z.string().min(1);
   const parse = <T extends z.ZodTypeAny>(schema: T, body: unknown): z.infer<T> => schema.parse(body ?? {});
   const idParam = (req: { params: unknown }, k: string): string => (req.params as Record<string, string>)[k]!;
 
-  app.get('/api/state', async () => ({
-    agents: hub.roster(), jobs: hub.jobs(), tasks: hub.tasks(), locks: hub.locks(), messages: hub.messages(200),
-  }));
-  app.post('/api/message', async req => {
-    const b = parse(z.object({ to: str, body: str, task: str.optional() }), req.body);
-    return hub.sendMessage('human', b.to, b.body, b.task);
-  });
-  app.post('/api/task', async req => {
-    const b = parse(z.object({ job: str.optional(), title: str, description: z.string(), assignee: str.optional(), dependsOn: z.array(str).optional() }), req.body);
-    return hub.createTask('human', b);
-  });
-  app.post('/api/task/:id/assign', async req => hub.assignTask('human', idParam(req, 'id'), parse(z.object({ assignee: str }), req.body).assignee));
-  app.post('/api/task/:id/cancel', async req => hub.cancelTask('human', idParam(req, 'id')));
-  app.post('/api/task/:id/review', async req => {
-    const b = parse(z.object({ approve: z.boolean(), feedback: z.string().optional() }), req.body);
-    return hub.reviewTask('human', idParam(req, 'id'), b.approve, b.feedback);
-  });
-  app.post('/api/task/:id/review-mode', async req => {
-    hub.setReview({ task: idParam(req, 'id') }, parse(z.object({ review: z.boolean() }), req.body).review);
-    return { ok: true };
-  });
-  app.post('/api/job/:id/lead', async req => hub.setLead(idParam(req, 'id'), parse(z.object({ lead: str }), req.body).lead));
-  app.post('/api/job/:id/review-mode', async req => {
-    hub.setReview({ job: idParam(req, 'id') }, parse(z.object({ review: z.boolean() }), req.body).review);
-    return { ok: true };
-  });
-  app.post('/api/agent/:name/pause', async req => {
-    hub.setPaused(idParam(req, 'name'), parse(z.object({ paused: z.boolean() }), req.body).paused);
-    return { ok: true };
-  });
-  app.post('/api/lock/release', async req => {
-    hub.forceRelease(parse(z.object({ path: str }), req.body).path);
-    return { ok: true };
-  });
-
-  app.get('/ws', { websocket: true }, socket => {
-    const off = hub.ctx.bus.on(e => {
-      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(e));
+  // Auth is bound to the routes (encapsulated plugin), not to URL strings, so path spelling cannot bypass it.
+  await app.register(async scope => {
+    scope.addHook('onRequest', tokenCheck);
+    scope.get('/api/state', async () => ({
+      agents: hub.roster(), jobs: hub.jobs(), tasks: hub.tasks(), locks: hub.locks(), messages: hub.messages(200),
+    }));
+    scope.post('/api/message', async req => {
+      const b = parse(z.object({ to: str, body: str, task: str.optional() }), req.body);
+      return hub.sendMessage('human', b.to, b.body, b.task);
     });
-    socket.on('close', off);
-    socket.on('error', off);
+    scope.post('/api/task', async req => {
+      const b = parse(z.object({ job: str.optional(), title: str, description: z.string(), assignee: str.optional(), dependsOn: z.array(str).optional() }), req.body);
+      return hub.createTask('human', b);
+    });
+    scope.post('/api/task/:id/assign', async req => hub.assignTask('human', idParam(req, 'id'), parse(z.object({ assignee: str }), req.body).assignee));
+    scope.post('/api/task/:id/cancel', async req => hub.cancelTask('human', idParam(req, 'id')));
+    scope.post('/api/task/:id/review', async req => {
+      const b = parse(z.object({ approve: z.boolean(), feedback: z.string().optional() }), req.body);
+      return hub.reviewTask('human', idParam(req, 'id'), b.approve, b.feedback);
+    });
+    scope.post('/api/task/:id/review-mode', async req => {
+      hub.setReview({ task: idParam(req, 'id') }, parse(z.object({ review: z.boolean() }), req.body).review);
+      return { ok: true };
+    });
+    scope.post('/api/job/:id/lead', async req => hub.setLead(idParam(req, 'id'), parse(z.object({ lead: str }), req.body).lead));
+    scope.post('/api/job/:id/review-mode', async req => {
+      hub.setReview({ job: idParam(req, 'id') }, parse(z.object({ review: z.boolean() }), req.body).review);
+      return { ok: true };
+    });
+    scope.post('/api/agent/:name/pause', async req => {
+      hub.setPaused(idParam(req, 'name'), parse(z.object({ paused: z.boolean() }), req.body).paused);
+      return { ok: true };
+    });
+    scope.post('/api/lock/release', async req => {
+      hub.forceRelease(parse(z.object({ path: str }), req.body).path);
+      return { ok: true };
+    });
+
+    scope.get('/ws', { websocket: true }, socket => {
+      const off = hub.ctx.bus.on(e => {
+        if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(e));
+      });
+      socket.on('close', off);
+      socket.on('error', off);
+    });
   });
 
   if (opts.dashboardDir && existsSync(opts.dashboardDir)) {
