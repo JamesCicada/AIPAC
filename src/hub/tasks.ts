@@ -128,10 +128,15 @@ export function assignTask(ctx: HubCtx, actor: string, taskId: string, assignee:
   checkActor(ctx, actor);
   const t = getTask(ctx, taskId);
   getAgent(ctx, assignee);
-  if (!['open', 'assigned', 'in_progress'].includes(t.status)) {
+  if (!['open', 'assigned', 'in_progress', 'blocked'].includes(t.status)) {
     throw new HubError('bad_status', `${t.id} is ${t.status} and cannot be assigned.`);
   }
-  return transition(ctx, t, 'assigned', { assignee });
+  // The old assignee's locks on this task are released by the lock module's transition listener.
+  const next = transition(ctx, t, 'assigned', { assignee });
+  if (t.assignee !== null && t.assignee !== assignee) {
+    sendMessage(ctx, 'aipac', t.assignee, `${t.id} was reassigned to ${assignee}`, t.id);
+  }
+  return next;
 }
 
 export function effectiveReview(ctx: HubCtx, task: Task): boolean {
@@ -176,7 +181,7 @@ export function updateTask(
     const lead = getJob(ctx, t.job).lead;
     if (!effectiveReview(ctx, t) || t.assignee === lead) return transition(ctx, t, 'done', res);
     const next = transition(ctx, t, 'review', res);
-    if (lead) sendMessage(ctx, 'aipac', lead, `${t.id} ready for review: ${next.result ?? ''}`, t.id);
+    sendMessage(ctx, 'aipac', lead ?? 'human', `${t.id} ready for review: ${next.result ?? ''}`, t.id);
     return next;
   }
   const next = transition(ctx, t, status, res);

@@ -347,3 +347,13 @@ test('nudge agent emits nudge event on queue', () => {
   hub.createTask('claude', { title: 'a', description: '', assignee: 'nudgy' });
   expect(m.events.filter(e => e.type === 'nudge')).toHaveLength(2);
 });
+
+test("human → 'lead' without task resolves to the most recent active job's lead", () => {
+  expect(() => hub.sendMessage('human', 'lead', 'q')).toThrow(code('no_lead'));
+  hub.startJob('claude', 'one');
+  hub.startJob('gemini', 'two');
+  hub.startJob('human', 'three'); // no lead: skipped
+  const msg = hub.sendMessage('human', 'lead', 'status?');
+  expect(msg).toMatchObject({ from: 'human', to: 'gemini' });
+  expect(bodies(hub.pending('gemini'))).toEqual(['status?']);
+});

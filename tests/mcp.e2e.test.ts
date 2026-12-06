@@ -60,7 +60,7 @@ describe('mcp e2e', () => {
     expect(r.pending).toEqual([]);
   });
   test('join rejects reserved names', async () => {
-    for (const n of ['aipac', 'human']) {
+    for (const n of ['aipac', 'human', 'all', 'Lead']) {
       const r = await call(a, 'join', { name: n, vendor: 'x', strengths: 'y' });
       expect(r.isError).toBe(true); expect(text(r)).toMatch(/^reserved_name:/);
     }
@@ -79,6 +79,13 @@ describe('mcp e2e', () => {
   });
   test('idle text after timeout', async () => {
     expect(text(await call(b, 'wait_for_work', { agent: 'codex', timeout_s: 1 }))).toBe('{"type":"idle"} Call wait_for_work again.');
+  });
+  test('timeout_s outside 1..300 is clamped, not rejected', async () => {
+    const t0 = Date.now();
+    const r = await call(b, 'wait_for_work', { agent: 'codex', timeout_s: 0 });
+    expect(r.isError).toBeFalsy();
+    expect(text(r)).toBe('{"type":"idle"} Call wait_for_work again.');
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(900);
   });
   test('paused text', async () => {
     hub.setPaused('codex', true);

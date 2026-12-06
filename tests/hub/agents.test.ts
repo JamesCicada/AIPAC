@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { describe, test, expect } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,4 +45,54 @@ test('db survives reopen', () => {
     expect(hub2.agent('codex').tags).toEqual(['t']);
     db2.close();
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('sweep re-emits agent events when derived status changes, once per change', () => {
+  const { hub, events, clock } = makeHub();
+  hub.join('codex', 'openai', 'x');
+  const statuses = () => events.filter(e => e.type === 'agent').map(e => (e as { agent: { status: string } }).agent.status);
+  events.length = 0;
+  hub.sweep();
+  expect(statuses()).toEqual([]);
+  clock.advance(181_000);
+  hub.sweep();
+  expect(statuses()).toEqual(['quiet']);
+  hub.sweep();
+  expect(statuses()).toEqual(['quiet']);
+  clock.advance(1_800_000);
+  hub.sweep();
+  expect(statuses()).toEqual(['quiet', 'offline']);
+  hub.touch('codex');
+  hub.sweep();
+  expect(statuses()).toEqual(['quiet', 'offline', 'listening']);
+});
+
+describe('agent names', () => {
+  test('reserved names (any case) → reserved_name; blank → bad_name', () => {
+    const { hub } = makeHub();
+    for (const n of ['aipac', 'Human', 'ALL', 'lead', ' Lead ']) {
+      expect(() => hub.join(n, 'x', 'y'), n).toThrow(expect.objectContaining({ code: 'reserved_name' }));
+    }
+    for (const n of ['', '   ']) expect(() => hub.join(n, 'x', 'y')).toThrow(expect.objectContaining({ code: 'bad_name' }));
+    expect(hub.roster()).toEqual([]);
+  });
+  test('names are case-folded: Codex and codex are one agent everywhere', () => {
+    const { hub } = makeHub();
+    hub.join('claude', 'anthropic', 'lead');
+    expect(hub.join('Codex', 'openai', 'a').agent.name).toBe('codex');
+    hub.join(' codex ', 'openai', 'b');
+    expect(hub.roster().map(a => a.name)).toEqual(['claude', 'codex']);
+    hub.touch('CODEX');
+    const t = hub.createTask('Claude', { title: 't', description: '', assignee: 'CoDeX' });
+    expect(t).toMatchObject({ assignee: 'codex', createdBy: 'claude' });
+    expect(hub.sendMessage('claude', 'CODEX', 'hi').to).toBe('codex');
+    expect(hub.sendMessage('Claude', 'ALL', 'hey').to).toBe('all');
+    expect(hub.pending('Codex').length).toBe(3);
+    hub.updateTask('CODEX', t.id, 'in_progress');
+    expect(hub.claimFiles('Codex', ['a.ts'])).toMatchObject({ ok: true });
+    expect(hub.locks()[0]).toMatchObject({ holder: 'codex', task: t.id });
+    expect(hub.assignTask('claude', t.id, 'Claude').assignee).toBe('claude');
+    hub.setPaused('CODEX', true);
+    expect(hub.agent('codex').status).toBe('paused');
+  });
 });

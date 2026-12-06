@@ -24,11 +24,16 @@ function jobLead(ctx: HubCtx, jobId: string): string | null {
   return r?.lead ?? null;
 }
 
-/** 'lead' → the task's job lead, else the sender's led job, else the job of the sender's in-progress task. */
+/** 'lead' → the task's job lead, else the sender's led job, else the job of the sender's in-progress task.
+ *  For the human (no task given): the lead of the most recent active job that has one. */
 function resolveLead(ctx: HubCtx, from: string, task: string | undefined): string {
   if (task !== undefined) {
     const lead = jobLead(ctx, getTask(ctx, task).job);
     if (lead) return lead;
+  } else if (from === 'human') {
+    const latest = ctx.db.prepare(`SELECT lead FROM jobs WHERE status = 'active' AND lead IS NOT NULL ORDER BY n DESC LIMIT 1`)
+      .get() as { lead: string } | undefined;
+    if (latest) return latest.lead;
   }
   const led = ctx.db.prepare(`SELECT lead FROM jobs WHERE lead = ? AND status = 'active' ORDER BY n DESC LIMIT 1`)
     .get(from) as { lead: string } | undefined;

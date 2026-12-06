@@ -86,9 +86,17 @@ export function sweep(ctx: HubCtx): void {
   }
 }
 
-/** Release a task's locks when it becomes done, failed or cancelled (kept during review). */
-export function registerLockRelease(ctx: HubCtx, on: (fn: (task: Task, from: TaskStatus) => void) => void): void {
-  on((task, from) => {
+/** Release a task's locks when it becomes done, failed or cancelled (kept during review), and the old
+ *  assignee's locks on it when the task is reassigned. */
+export function registerLockRelease(
+  ctx: HubCtx, on: (fn: (task: Task, from: TaskStatus, before?: Task) => void) => void,
+): void {
+  on((task, from, before) => {
+    if (before?.assignee != null && before.assignee !== task.assignee) {
+      const rows = ctx.db.prepare('SELECT path FROM locks WHERE task_id = ? AND holder = ?')
+        .all(task.id, before.assignee) as { path: string }[];
+      for (const r of rows) drop(ctx, r.path);
+    }
     if (task.status === from) return;
     if (task.status !== 'done' && task.status !== 'failed' && task.status !== 'cancelled') return;
     const rows = ctx.db.prepare('SELECT path FROM locks WHERE task_id = ?').all(task.id) as { path: string }[];

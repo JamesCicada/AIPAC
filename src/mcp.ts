@@ -5,7 +5,8 @@ import type { Config } from './config.js';
 import { HubError } from './hub/types.js';
 import { PROTOCOL } from './protocol.js';
 
-const RESERVED = new Set(['aipac', 'human']);
+/** Long-poll length in seconds, clamped to 1..300 (out-of-range values are clamped, not rejected). */
+export function clampTimeoutSeconds(s: number): number { return Math.min(300, Math.max(1, s)); }
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 const ok = (v: unknown): ToolResult => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
 const raw = (t: string): ToolResult => ({ content: [{ type: 'text', text: t }] });
@@ -35,15 +36,14 @@ export function buildMcpServer(hub: Hub, config: Config, signal?: AbortSignal): 
   tool('join', 'Join AIPAC under a name. Returns the protocol, roster and pending work.',
     { name: z.string(), vendor: z.string(), strengths: z.string(), tags: z.array(z.string()).optional() }, false,
     ({ name, vendor, strengths, tags }) => {
-      if (RESERVED.has(name.toLowerCase())) return fail('reserved_name', `"${name}" is reserved`);
-      const { agent: a, roster } = hub.join(name, vendor, strengths, tags ?? []);
-      return ok({ protocol: PROTOCOL, agent: a, roster, pending: hub.pending(name) });
+      const { agent: a, roster } = hub.join(name, vendor, strengths, tags ?? []); // throws reserved_name / bad_name
+      return ok({ protocol: PROTOCOL, agent: a, roster, pending: hub.pending(a.name) });
     });
 
   tool('wait_for_work', 'Block until work arrives, or time out with idle. Call again after every result.',
-    { agent, timeout_s: z.number().positive().optional() }, true,
+    { agent, timeout_s: z.number().optional().describe('Seconds to block, 1..300 (clamped)') }, true,
     async ({ agent: name, timeout_s }) => {
-      const secs = timeout_s ?? config.agents[name]?.pollSeconds ?? config.pollSeconds;
+      const secs = clampTimeoutSeconds(timeout_s ?? hub.ctx.config.agents[name.trim().toLowerCase()]?.pollSeconds ?? config.pollSeconds);
       const r = await hub.waitForWork(name, secs * 1000, signal);
       if (r.type === 'idle') return raw('{"type":"idle"} Call wait_for_work again.');
       if (r.type === 'paused') return raw('{"type":"paused"} Call wait_for_work again.');

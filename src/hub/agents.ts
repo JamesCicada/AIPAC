@@ -1,5 +1,10 @@
 import { HubError, type AgentView, type HubCtx } from './types.js';
 
+const RESERVED = new Set(['aipac', 'human', 'all', 'lead']);
+
+/** Canonical agent name: trimmed and lower-cased, so "Codex" and "codex" are one agent. */
+export function normName(name: string): string { return name.trim().toLowerCase(); }
+
 interface AgentRow { name: string; vendor: string; strengths: string; tags: string; paused: number; last_seen: number }
 
 function view(ctx: HubCtx, r: AgentRow): AgentView {
@@ -33,6 +38,9 @@ export function roster(ctx: HubCtx): AgentView[] {
 
 export function join(ctx: HubCtx, name: string, vendor: string, strengths: string, tags: string[] = [])
   : { agent: AgentView; roster: AgentView[] } {
+  name = normName(name);
+  if (name === '') throw new HubError('bad_name', 'Agent name must not be empty.');
+  if (RESERVED.has(name)) throw new HubError('reserved_name', `"${name}" is reserved`);
   const o = ctx.config.agents[name] ?? {};
   const s = o.strengths ?? strengths;
   const t = o.tags ?? tags;
@@ -57,4 +65,21 @@ export function setPaused(ctx: HubCtx, name: string, paused: boolean): void {
   row(ctx, name);
   ctx.db.prepare('UPDATE agents SET paused = ? WHERE name = ?').run(paused ? 1 : 0, name);
   ctx.bus.emit({ type: 'agent', agent: getAgent(ctx, name) });
+}
+
+/** Last agent status pushed on the bus, so the sweep can push changes that come only from time passing. */
+const lastStatus = new WeakMap<HubCtx, Map<string, AgentView['status']>>();
+
+export function trackStatus(ctx: HubCtx): void {
+  const seen = new Map<string, AgentView['status']>();
+  lastStatus.set(ctx, seen);
+  ctx.bus.on(e => { if (e.type === 'agent') seen.set(e.agent.name, e.agent.status); });
+}
+
+/** Emit an `agent` event for every agent whose derived status (quiet/offline) changed since it was last emitted. */
+export function sweepStatus(ctx: HubCtx): void {
+  const seen = lastStatus.get(ctx);
+  for (const a of roster(ctx)) {
+    if (seen?.get(a.name) !== a.status) ctx.bus.emit({ type: 'agent', agent: a });
+  }
 }

@@ -130,13 +130,21 @@ export async function createApp(opts: AppOpts): Promise<FastifyInstance> {
     await app.register(fastifyStatic, { root: opts.dashboardDir, index: ['index.html'] });
   }
 
+  // In-flight MCP requests (long-polls included): aborted on shutdown so close() does not wait out every poll.
+  const inFlight = new Set<AbortController>();
+  app.addHook('preClose', async () => { for (const ac of inFlight) ac.abort(); });
+
   app.post('/mcp', async (req, reply) => {
     reply.hijack();
     const res = reply.raw;
     const ac = new AbortController();
+    inFlight.add(ac);
     const server = buildMcpServer(hub, config, ac.signal);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    res.on('close', () => { ac.abort(); void transport.close().catch(() => {}); void server.close().catch(() => {}); });
+    res.on('close', () => {
+      inFlight.delete(ac);
+      ac.abort(); void transport.close().catch(() => {}); void server.close().catch(() => {});
+    });
     try {
       await server.connect(transport);
       await transport.handleRequest(req.raw, res, req.body);

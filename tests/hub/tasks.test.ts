@@ -165,3 +165,33 @@ test('dependent-failure notice for a lead-less job goes to human', () => {
   m.hub.updateTask('codex', t1.id, 'failed', 'boom');
   expect(msgs('human')).toEqual([{ sender: 'aipac', text: `${t2.id} is waiting on ${t1.id}, which is failed`, task: t2.id }]);
 });
+
+test('reassign tells the old assignee and releases its locks on that task only', () => {
+  m.hub.startJob('claude', 'g');
+  const t = m.hub.createTask('claude', { title: 'a', description: '', assignee: 'codex' });
+  const other = m.hub.createTask('claude', { title: 'b', description: '', assignee: 'codex' });
+  m.hub.updateTask('codex', t.id, 'in_progress');
+  m.hub.claimFiles('codex', ['src/a.ts'], t.id);
+  m.hub.claimFiles('codex', ['src/b.ts'], other.id);
+  m.events.length = 0;
+  const next = m.hub.assignTask('human', t.id, 'gemini');
+  expect(next).toMatchObject({ status: 'assigned', assignee: 'gemini' });
+  expect(msgs('codex')).toEqual([{ sender: 'aipac', text: `${t.id} was reassigned to gemini`, task: t.id }]);
+  expect(m.hub.locks().map(l => l.path)).toEqual(['src/b.ts']);
+  expect(m.events).toContainEqual({ type: 'lock', path: 'src/a.ts', lock: null });
+});
+test('re-assigning to the same assignee sends nothing', () => {
+  const t = m.hub.createTask('claude', { title: 'a', description: '', assignee: 'codex' });
+  m.hub.assignTask('claude', t.id, 'codex');
+  expect(msgs('codex')).toEqual([]);
+});
+test('a blocked task can be reassigned (→ assigned)', () => {
+  const t = m.hub.createTask('claude', { title: 'a', description: '', assignee: 'codex' });
+  m.hub.updateTask('codex', t.id, 'blocked');
+  expect(m.hub.assignTask('human', t.id, 'gemini')).toMatchObject({ status: 'assigned', assignee: 'gemini' });
+});
+test('task to review in a job with no lead notifies human', () => {
+  const t = m.hub.createTask('human', { title: 'a', description: '', assignee: 'codex' }); // J0: no lead
+  expect(m.hub.updateTask('codex', t.id, 'review', 'did it').status).toBe('review');
+  expect(msgs('human')).toEqual([{ sender: 'aipac', text: `${t.id} ready for review: did it`, task: t.id }]);
+});
